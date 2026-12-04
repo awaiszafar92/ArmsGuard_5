@@ -1,5 +1,7 @@
 using System.Runtime.InteropServices;
+using ARMSGUARD.Authorization;
 using ARMSGUARD.Data;
+using ARMSGUARD.Hubs;
 using ARMSGUARD.Models;
 using ARMSGUARD.Repositories.Interfaces;
 using ARMSGUARD.Services;
@@ -11,10 +13,12 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ARMSGUARD.Controllers;
 
-[Authorize(Roles = IdentityRoles.Administrator)]
+[Authorize(Policy = ArmsGuardPolicies.RequireAdministrator)]
 public class AdminController(
     IWeaponRepository weaponRepository,
     IMarketplaceEnquiryRepository enquiryRepository,
+    ICatalogCacheService catalogCacheService,
+    IRealtimeNotifier realtimeNotifier,
     UserManager<ApplicationUser> userManager,
     IUserSessionService sessionService,
     IWebHostEnvironment environment,
@@ -37,35 +41,39 @@ public class AdminController(
         {
             Weapons = await weaponRepository.GetRecentAsync(5, cancellationToken),
             Enquiries = await enquiryRepository.GetRecentAsync(5, cancellationToken),
-            CategoryCounts = await weaponRepository.GetCategoryCountsAsync(cancellationToken),
+            CategoryCounts = await catalogCacheService.GetCategoryCountsAsync(cancellationToken),
             EnquiryStatusCounts = await enquiryRepository.GetStatusCountsAsync(cancellationToken),
-            SessionSnapshot = sessionService.GetAdminSessionSnapshot()
+            SessionSnapshot = sessionService.GetAdminSessionSnapshot(),
+            CacheDiagnostics = catalogCacheService.GetDiagnostics(),
+            ConnectedAdmins = AdminActivityHub.ConnectedAdmins
         };
         return View(model);
     }
 
+    [Authorize(Policy = ArmsGuardPolicies.CanManageCatalog)]
     public async Task<IActionResult> Weapons(string? q = null, string? category = null, CancellationToken cancellationToken = default)
     {
         sessionService.RecordAdminVisit("Weapon Management");
         var weapons = string.IsNullOrWhiteSpace(q) && string.IsNullOrWhiteSpace(category)
-            ? await weaponRepository.GetAllAsync(cancellationToken)
+            ? await catalogCacheService.GetAllWeaponsAsync(cancellationToken)
             : await weaponRepository.SearchAsync(q, category, null, cancellationToken);
 
         var model = new AdminWeaponsViewModel
         {
             Weapons = weapons,
-            Categories = await weaponRepository.GetDistinctCategoriesAsync(cancellationToken),
+            Categories = await catalogCacheService.GetDistinctCategoriesAsync(cancellationToken),
             SearchTerm = q,
             SelectedCategory = category
         };
         return View(model);
     }
 
+    [Authorize(Policy = ArmsGuardPolicies.CanManageCatalog)]
     public async Task<IActionResult> Catalog(CancellationToken cancellationToken)
     {
         sessionService.RecordAdminVisit("Catalog Management");
-        var weapons = await weaponRepository.GetAllAsync(cancellationToken);
-        var categoryCounts = await weaponRepository.GetCategoryCountsAsync(cancellationToken);
+        var weapons = await catalogCacheService.GetAllWeaponsAsync(cancellationToken);
+        var categoryCounts = await catalogCacheService.GetCategoryCountsAsync(cancellationToken);
 
         var manufacturers = weapons
             .GroupBy(w => w.Manufacturer, StringComparer.OrdinalIgnoreCase)
@@ -90,7 +98,8 @@ public class AdminController(
             CategoryCounts = categoryCounts,
             Manufacturers = manufacturers,
             MediaAssets = mediaAssets,
-            Weapons = weapons
+            Weapons = weapons,
+            CacheDiagnostics = catalogCacheService.GetDiagnostics()
         };
 
         return View(model);
@@ -115,6 +124,7 @@ public class AdminController(
         return View(model);
     }
 
+    [Authorize(Policy = ArmsGuardPolicies.CanManageUsers)]
     public async Task<IActionResult> Users(CancellationToken cancellationToken)
     {
         sessionService.RecordAdminVisit("User Management");
@@ -164,9 +174,11 @@ public class AdminController(
         var model = new AdminSettingsViewModel
         {
             SessionSnapshot = sessionService.GetAdminSessionSnapshot(),
+            CacheDiagnostics = catalogCacheService.GetDiagnostics(),
+            ConnectedAdmins = AdminActivityHub.ConnectedAdmins,
             EnvironmentName = environment.EnvironmentName,
             DotNetVersion = RuntimeInformation.FrameworkDescription,
-            WeaponCount = await weaponRepository.GetCountAsync(cancellationToken),
+            WeaponCount = await catalogCacheService.GetWeaponCountAsync(cancellationToken),
             EnquiryCount = await enquiryRepository.GetCountAsync(cancellationToken),
             UserCount = await userManager.Users.CountAsync(cancellationToken),
             HasDefaultConnection = !string.IsNullOrWhiteSpace(configuration.GetConnectionString("DefaultConnection"))
@@ -183,6 +195,19 @@ public class AdminController(
         sessionService.RecordAdminVisit("Session & System");
         TempData["AdminMessage"] = "Session history, saved list, and admin action counters were reset.";
         return RedirectToAction(nameof(Settings));
+    }
+
+    [HttpPost, Authorize(Policy = ArmsGuardPolicies.CanManageCatalog), ValidateAntiForgeryToken]
+    public async Task<IActionResult> ClearCatalogCache(string? returnAction = null, CancellationToken cancellationToken = default)
+    {
+        catalogCacheService.InvalidateCatalogCache();
+        sessionService.IncrementAdminAction();
+        var diagnostics = catalogCacheService.GetDiagnostics();
+        await realtimeNotifier.NotifyCacheInvalidatedAsync(diagnostics.InvalidationCount, cancellationToken);
+        TempData["AdminMessage"] = "In-memory catalog cache cleared. Fresh records will load on the next request.";
+        return string.Equals(returnAction, nameof(Catalog), StringComparison.OrdinalIgnoreCase)
+            ? RedirectToAction(nameof(Catalog))
+            : RedirectToAction(nameof(Settings));
     }
 
     [HttpPost, ValidateAntiForgeryToken]
@@ -202,6 +227,10 @@ public class AdminController(
         enquiry.Status = status!;
         await enquiryRepository.UpdateAsync(enquiry, cancellationToken);
         sessionService.IncrementAdminAction();
+
+        var pendingCount = await enquiryRepository.GetPendingCountAsync(cancellationToken);
+        await realtimeNotifier.NotifyEnquiryUpdatedAsync(enquiry.EnquiryId, enquiry.ItemName, enquiry.Status, pendingCount, cancellationToken);
+
         TempData["AdminMessage"] = $"Enquiry for \"{enquiry.ItemName}\" updated to {enquiry.Status}.";
         return RedirectToAction(nameof(Enquiries), new { status = filterStatus });
     }
@@ -216,11 +245,15 @@ public class AdminController(
 
         await enquiryRepository.DeleteAsync(id, cancellationToken);
         sessionService.IncrementAdminAction();
+
+        var pendingCount = await enquiryRepository.GetPendingCountAsync(cancellationToken);
+        await realtimeNotifier.NotifyEnquiryDeletedAsync(id, pendingCount, cancellationToken);
+
         TempData["AdminMessage"] = "Marketplace enquiry deleted.";
         return RedirectToAction(nameof(Enquiries), new { status = filterStatus });
     }
 
-    [HttpPost, ValidateAntiForgeryToken]
+    [HttpPost, Authorize(Policy = ArmsGuardPolicies.CanManageCatalog), ValidateAntiForgeryToken]
     public async Task<IActionResult> Create(AdminWeaponsViewModel model, CancellationToken cancellationToken)
     {
         var weapon = model.NewWeapon;
@@ -232,9 +265,14 @@ public class AdminController(
         weapon.CreatedDate = DateTime.UtcNow;
         try
         {
-            await weaponRepository.AddAsync(weapon, cancellationToken);
+            var newId = await weaponRepository.AddAsync(weapon, cancellationToken);
+            catalogCacheService.InvalidateCatalogCache(newId);
             sessionService.IncrementAdminAction();
-            TempData["AdminMessage"] = $"Weapon record \"{weapon.Name}\" added.";
+
+            var totalWeapons = await catalogCacheService.GetWeaponCountAsync(cancellationToken);
+            await realtimeNotifier.NotifyCatalogChangedAsync("Added", weapon.Name, weapon.Category, totalWeapons, cancellationToken);
+
+            TempData["AdminMessage"] = $"Weapon record \"{weapon.Name}\" added and catalog cache refreshed.";
         }
         catch (SqlException exception) when (exception.Number is 2601 or 2627)
         {
@@ -245,7 +283,7 @@ public class AdminController(
         return RedirectToAction(nameof(Weapons));
     }
 
-    [HttpPost, ValidateAntiForgeryToken]
+    [HttpPost, Authorize(Policy = ArmsGuardPolicies.CanManageCatalog), ValidateAntiForgeryToken]
     public async Task<IActionResult> Update(Weapon weapon, CancellationToken cancellationToken)
     {
         if (!ModelState.IsValid)
@@ -268,8 +306,13 @@ public class AdminController(
         try
         {
             await weaponRepository.UpdateAsync(existing, cancellationToken);
+            catalogCacheService.InvalidateCatalogCache(existing.WeaponId);
             sessionService.IncrementAdminAction();
-            TempData["AdminMessage"] = $"Weapon record \"{existing.Name}\" updated.";
+
+            var totalWeapons = await catalogCacheService.GetWeaponCountAsync(cancellationToken);
+            await realtimeNotifier.NotifyCatalogChangedAsync("Updated", existing.Name, existing.Category, totalWeapons, cancellationToken);
+
+            TempData["AdminMessage"] = $"Weapon record \"{existing.Name}\" updated and catalog cache refreshed.";
         }
         catch (SqlException exception) when (exception.Number is 2601 or 2627)
         {
@@ -279,7 +322,7 @@ public class AdminController(
         return RedirectToAction(nameof(Weapons));
     }
 
-    [HttpPost, ValidateAntiForgeryToken]
+    [HttpPost, Authorize(Policy = ArmsGuardPolicies.CanManageCatalog), ValidateAntiForgeryToken]
     public async Task<IActionResult> Delete(int id, CancellationToken cancellationToken)
     {
         if (id <= 0)
@@ -287,14 +330,25 @@ public class AdminController(
             return BadRequest();
         }
 
+        var existing = await weaponRepository.GetByIdAsync(id, cancellationToken);
         await weaponRepository.DeleteAsync(id, cancellationToken);
+        catalogCacheService.InvalidateCatalogCache(id);
         sessionService.IncrementAdminAction();
-        TempData["AdminMessage"] = "Weapon record deleted.";
+
+        var totalWeapons = await catalogCacheService.GetWeaponCountAsync(cancellationToken);
+        await realtimeNotifier.NotifyCatalogChangedAsync(
+            "Deleted",
+            existing?.Name ?? $"Record #{id}",
+            existing?.Category ?? "Catalog",
+            totalWeapons,
+            cancellationToken);
+
+        TempData["AdminMessage"] = "Weapon record deleted and catalog cache refreshed.";
         return RedirectToAction(nameof(Weapons));
     }
 
-    [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> ToggleAdminRole(string? userId)
+    [HttpPost, Authorize(Policy = ArmsGuardPolicies.CanManageUsers), ValidateAntiForgeryToken]
+    public async Task<IActionResult> ToggleAdminRole(string? userId, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(userId))
         {
@@ -327,6 +381,9 @@ public class AdminController(
             }
 
             sessionService.IncrementAdminAction();
+            await realtimeNotifier.NotifyUserAccessUpdatedAsync(
+                isAdmin ? "Administrator role revoked for an account." : "Administrator role granted to an account.",
+                cancellationToken);
             TempData["AdminMessage"] = isAdmin
                 ? $"Removed Administrator role from {user.Email}."
                 : $"Granted Administrator role to {user.Email}.";
@@ -339,8 +396,8 @@ public class AdminController(
         return RedirectToAction(nameof(Users));
     }
 
-    [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> ToggleUserLockout(string? userId)
+    [HttpPost, Authorize(Policy = ArmsGuardPolicies.CanManageUsers), ValidateAntiForgeryToken]
+    public async Task<IActionResult> ToggleUserLockout(string? userId, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(userId))
         {
@@ -369,6 +426,9 @@ public class AdminController(
         if (result.Succeeded)
         {
             sessionService.IncrementAdminAction();
+            await realtimeNotifier.NotifyUserAccessUpdatedAsync(
+                currentlyLocked ? "A user account was unlocked." : "A user account was locked for 30 days.",
+                cancellationToken);
             TempData["AdminMessage"] = currentlyLocked
                 ? $"Unlocked account {user.Email}."
                 : $"Locked account {user.Email} for 30 days.";
@@ -385,8 +445,8 @@ public class AdminController(
     {
         var model = new AdminWeaponsViewModel
         {
-            Weapons = await weaponRepository.GetAllAsync(cancellationToken),
-            Categories = await weaponRepository.GetDistinctCategoriesAsync(cancellationToken),
+            Weapons = await catalogCacheService.GetAllWeaponsAsync(cancellationToken),
+            Categories = await catalogCacheService.GetDistinctCategoriesAsync(cancellationToken),
             NewWeapon = weapon
         };
         ViewData["OpenAddWeaponForm"] = true;

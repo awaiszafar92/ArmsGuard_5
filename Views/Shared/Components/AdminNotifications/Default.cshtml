@@ -3,32 +3,31 @@
 <li class="nav-item dropdown">
     <a class="nav-link" data-bs-toggle="dropdown" href="#" aria-expanded="false" aria-label="Pending marketplace enquiries">
         <i class="bi bi-bell-fill"></i>
-        @if (Model.PendingCount > 0)
-        {
-            <span class="navbar-badge badge text-bg-warning">@Model.PendingCount</span>
-        }
+        <span id="adminNotifBadge" class="navbar-badge badge text-bg-warning @(Model.PendingCount > 0 ? "" : "d-none")">@Model.PendingCount</span>
     </a>
     <div class="dropdown-menu dropdown-menu-lg dropdown-menu-end">
-        <span class="dropdown-item dropdown-header">
+        <span id="adminNotifHeader" class="dropdown-item dropdown-header">
             @Model.PendingCount Pending @(Model.PendingCount == 1 ? "Enquiry" : "Enquiries")
         </span>
         <div class="dropdown-divider"></div>
-        @if (Model.RecentEnquiries.Count == 0)
-        {
-            <span class="dropdown-item text-body-secondary small">No recent marketplace enquiries.</span>
-        }
-        else
-        {
-            @foreach (var item in Model.RecentEnquiries)
+        <div id="adminNotifList">
+            @if (Model.RecentEnquiries.Count == 0)
             {
-                <a class="dropdown-item" asp-controller="Admin" asp-action="Enquiries" asp-route-status="@item.Status">
-                    <i class="bi bi-envelope-fill me-2 text-primary"></i>
-                    <span class="fw-semibold">@item.ItemName</span>
-                    <div class="small text-body-secondary text-truncate">@item.RequesterEmail &middot; @item.Status</div>
-                </a>
-                <div class="dropdown-divider"></div>
+                <span class="dropdown-item text-body-secondary small" data-notif-empty="true">No recent marketplace enquiries.</span>
             }
-        }
+            else
+            {
+                @foreach (var item in Model.RecentEnquiries)
+                {
+                    <a class="dropdown-item" asp-controller="Admin" asp-action="Enquiries" asp-route-status="@item.Status">
+                        <i class="bi bi-envelope-fill me-2 text-primary"></i>
+                        <span class="fw-semibold">@item.ItemName</span>
+                        <div class="small text-body-secondary text-truncate">@item.Status &middot; #@item.EnquiryId</div>
+                    </a>
+                }
+            }
+        </div>
+        <div class="dropdown-divider"></div>
         <a asp-controller="Admin" asp-action="Enquiries" class="dropdown-item dropdown-footer">See All Enquiries</a>
     </div>
 </li>

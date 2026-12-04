@@ -9,8 +9,12 @@ ArmsGuard is an ASP.NET Core 10 MVC reference and information application for fi
 - Dapper with a **Generic Repository** (`DapperRepository<TEntity>`) and **Entity-Specific Repositories** (`WeaponRepository`, `MarketplaceEnquiryRepository`) inheriting from it
 - **ASP.NET Core Sessions** (`AddSession` + `IUserSessionService`) for recently viewed weapons, saved reference lists, persisted catalog filters, and admin session diagnostics
 - **ASP.NET Core View Components** (6 reusable server-side components across public and admin views, keeping existing Partial Views intact)
+- **ASP.NET Core SignalR** (`/hubs/admin-activity` protected by Administrator policy, `/hubs/catalog-updates` for live public catalog refreshes) with local `@microsoft/signalr` client under `wwwroot/lib/microsoft-signalr`
+- **ASP.NET Core `IMemoryCache`** (`ICatalogCacheService` / `CatalogCacheService`) caching public weapon catalog data with sliding/absolute expiration and automatic invalidation on Create/Update/Delete
+- **Policy-Based & Role-Based Authorization** (`ArmsGuardPolicies` + ASP.NET Core Identity) protecting all AdminLTE endpoints and the admin SignalR hub (`401`/`403` for unauthorized hub requests)
+- **xUnit + Moq Unit Testing Project** (`ARMSGUARD.Tests`) testing Generic Repository, Entity-Specific Repositories, `SqlConnectionFactory`, and `CatalogCacheService` in complete isolation without requiring a live SQL Server
 - **AdminLTE v4.10.4** + **Bootstrap Icons v1.13.2** (under `wwwroot/lib/adminlte` and `wwwroot/lib/bootstrap-icons`) exclusively for the Administrator section, preserving the existing public-facing ArmsGuard frontend
-- Microsoft Azure App Service deployment readiness (`UseForwardedHeaders`, `/health` probe, `appsettings.Production.json`, `ReleaseFolderProfile.pubxml`, and `AZURE_DEPLOYMENT.md`)
+- Microsoft Azure App Service & Azure SQL deployment readiness (`UseForwardedHeaders`, SQL `DatabaseHealthCheck` at `/health`, WebSockets SignalR config, `appsettings.Production.json`, `ReleaseFolderProfile.pubxml`, and `AZURE_DEPLOYMENT.md`)
 
 ## Project Structure
 

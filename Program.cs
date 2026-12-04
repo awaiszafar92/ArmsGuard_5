@@ -1,4 +1,6 @@
+using ARMSGUARD.Authorization;
 using ARMSGUARD.Data;
+using ARMSGUARD.Hubs;
 using ARMSGUARD.Models;
 using ARMSGUARD.Repositories.Implementations;
 using ARMSGUARD.Repositories.Interfaces;
@@ -10,7 +12,13 @@ using Microsoft.EntityFrameworkCore;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllersWithViews();
-builder.Services.AddHealthChecks();
+builder.Services.AddMemoryCache();
+builder.Services.AddSignalR(options =>
+{
+    options.EnableDetailedErrors = builder.Environment.IsDevelopment();
+    options.KeepAliveInterval = TimeSpan.FromSeconds(15);
+    options.ClientTimeoutInterval = TimeSpan.FromSeconds(30);
+});
 
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException("Configure the DefaultConnection connection string before starting ArmsGuard.");
@@ -35,7 +43,30 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
     })
     .AddEntityFrameworkStores<ApplicationDbContext>()
     .AddDefaultTokenProviders();
-builder.Services.AddAuthorization();
+
+// Role-based and policy-based authorization
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy(ArmsGuardPolicies.RequireAdministrator, policy =>
+        policy.RequireAuthenticatedUser()
+              .RequireRole(IdentityRoles.Administrator));
+
+    options.AddPolicy(ArmsGuardPolicies.RequireAuthenticatedMember, policy =>
+        policy.RequireAuthenticatedUser()
+              .RequireRole(IdentityRoles.User, IdentityRoles.Administrator));
+
+    options.AddPolicy(ArmsGuardPolicies.CanManageCatalog, policy =>
+        policy.RequireAuthenticatedUser()
+              .RequireRole(IdentityRoles.Administrator));
+
+    options.AddPolicy(ArmsGuardPolicies.CanManageUsers, policy =>
+        policy.RequireAuthenticatedUser()
+              .RequireRole(IdentityRoles.Administrator));
+
+    options.AddPolicy(ArmsGuardPolicies.CanViewAdminRealtime, policy =>
+        policy.RequireAuthenticatedUser()
+              .RequireRole(IdentityRoles.Administrator));
+});
 
 builder.Services.ConfigureApplicationCookie(options =>
 {
@@ -47,6 +78,31 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
         ? CookieSecurePolicy.SameAsRequest
         : CookieSecurePolicy.Always;
+
+    // Return proper 401/403 status codes for SignalR hub negotiations instead of HTML redirects
+    options.Events.OnRedirectToLogin = context =>
+    {
+        if (context.Request.Path.StartsWithSegments("/hubs", StringComparison.OrdinalIgnoreCase))
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return Task.CompletedTask;
+        }
+
+        context.Response.Redirect(context.RedirectUri);
+        return Task.CompletedTask;
+    };
+
+    options.Events.OnRedirectToAccessDenied = context =>
+    {
+        if (context.Request.Path.StartsWithSegments("/hubs", StringComparison.OrdinalIgnoreCase))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return Task.CompletedTask;
+        }
+
+        context.Response.Redirect(context.RedirectUri);
+        return Task.CompletedTask;
+    };
 });
 
 // ASP.NET Core Sessions
@@ -73,7 +129,10 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     options.KnownProxies.Clear();
 });
 
-// Database initializer and Entity-Specific Repositories inheriting from DapperRepository<TEntity>
+// Database connection factory, health check, initializer, and Entity-Specific Repositories
+builder.Services.AddSingleton<IDbConnectionFactory, SqlConnectionFactory>();
+builder.Services.AddHealthChecks()
+    .AddCheck<DatabaseHealthCheck>("sql_database");
 builder.Services.AddScoped<DbInitializer>();
 
 builder.Services.AddScoped<IDapperEntityMap<Weapon>, WeaponDapperEntityMap>();
@@ -85,6 +144,11 @@ builder.Services.AddScoped<IDapperEntityMap<MarketplaceEnquiry>, MarketplaceEnqu
 builder.Services.AddScoped<IMarketplaceEnquiryRepository, MarketplaceEnquiryRepository>();
 builder.Services.AddScoped<IGenericRepository<MarketplaceEnquiry>>(serviceProvider =>
     serviceProvider.GetRequiredService<IMarketplaceEnquiryRepository>());
+
+// Caching and SignalR real-time notification services
+builder.Services.AddSingleton<CatalogCacheMetrics>();
+builder.Services.AddScoped<ICatalogCacheService, CatalogCacheService>();
+builder.Services.AddScoped<IRealtimeNotifier, SignalRRealtimeNotifier>();
 
 var app = builder.Build();
 
@@ -110,6 +174,8 @@ app.UseAuthorization();
 
 app.MapStaticAssets();
 app.MapHealthChecks("/health");
+app.MapHub<AdminActivityHub>("/hubs/admin-activity");
+app.MapHub<CatalogUpdatesHub>("/hubs/catalog-updates");
 
 app.MapControllerRoute(
     name: "default",

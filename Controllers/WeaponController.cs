@@ -7,6 +7,7 @@ namespace ARMSGUARD.Controllers;
 
 public class WeaponController(
     IWeaponRepository weaponRepository,
+    ICatalogCacheService catalogCacheService,
     IUserSessionService sessionService) : Controller
 {
     public async Task<IActionResult> Catalog(string? term = null, string? category = null, string? manufacturer = null, CancellationToken cancellationToken = default)
@@ -27,10 +28,10 @@ public class WeaponController(
 
         var weapons = activeFilters.HasActiveFilters
             ? await weaponRepository.SearchAsync(activeFilters.Term, activeFilters.Category, activeFilters.Manufacturer, cancellationToken)
-            : await weaponRepository.GetAllAsync(cancellationToken);
+            : await catalogCacheService.GetAllWeaponsAsync(cancellationToken);
 
-        var categories = await weaponRepository.GetDistinctCategoriesAsync(cancellationToken);
-        var manufacturers = await weaponRepository.GetDistinctManufacturersAsync(cancellationToken);
+        var categories = await catalogCacheService.GetDistinctCategoriesAsync(cancellationToken);
+        var manufacturers = await catalogCacheService.GetDistinctManufacturersAsync(cancellationToken);
         var savedIds = sessionService.GetSavedWeapons()
             .Select(item => item.Id)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -55,12 +56,16 @@ public class WeaponController(
             return BadRequest(new { message = "Search filters exceed the allowed length." });
         }
 
-        sessionService.SaveCatalogFilters(new CatalogFilterSessionState(
+        var filters = new CatalogFilterSessionState(
             string.IsNullOrWhiteSpace(term) ? null : term.Trim(),
             string.IsNullOrWhiteSpace(category) ? null : category.Trim(),
-            string.IsNullOrWhiteSpace(manufacturer) ? null : manufacturer.Trim()));
+            string.IsNullOrWhiteSpace(manufacturer) ? null : manufacturer.Trim());
+        sessionService.SaveCatalogFilters(filters);
 
-        var weapons = await weaponRepository.SearchAsync(term, category, manufacturer, cancellationToken);
+        var weapons = filters.HasActiveFilters
+            ? await weaponRepository.SearchAsync(term, category, manufacturer, cancellationToken)
+            : await catalogCacheService.GetAllWeaponsAsync(cancellationToken);
+
         var results = weapons.Select(weapon => new
         {
             weapon.WeaponId,
@@ -82,7 +87,7 @@ public class WeaponController(
 
         if (int.TryParse(id, out var weaponId) && weaponId > 0)
         {
-            var weapon = await weaponRepository.GetByIdAsync(weaponId, cancellationToken);
+            var weapon = await catalogCacheService.GetWeaponByIdAsync(weaponId, cancellationToken);
             if (weapon is null)
             {
                 return NotFound();
@@ -146,7 +151,7 @@ public class WeaponController(
         SavedWeaponSessionItem? item = null;
         if (int.TryParse(id, out var weaponId) && weaponId > 0)
         {
-            var weapon = await weaponRepository.GetByIdAsync(weaponId, cancellationToken);
+            var weapon = await catalogCacheService.GetWeaponByIdAsync(weaponId, cancellationToken);
             if (weapon is not null)
             {
                 item = new SavedWeaponSessionItem(

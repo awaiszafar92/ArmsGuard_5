@@ -7,7 +7,11 @@
 
 @section HeaderActions {
     <a class="btn btn-sm btn-outline-primary" href="/health" target="_blank" rel="noopener"><i class="bi bi-heart-pulse me-1"></i>Check /health</a>
-    <form asp-controller="Admin" asp-action="ResetAdminSession" method="post">
+    <form asp-controller="Admin" asp-action="ClearCatalogCache" method="post" class="m-0">
+        <input type="hidden" name="returnAction" value="Settings" />
+        <button type="submit" class="btn btn-sm btn-outline-info"><i class="bi bi-lightning-charge me-1"></i>Clear Catalog Cache</button>
+    </form>
+    <form asp-controller="Admin" asp-action="ResetAdminSession" method="post" class="m-0">
         <button type="submit" class="btn btn-sm btn-outline-danger"><i class="bi bi-arrow-counterclockwise me-1"></i>Reset Session</button>
     </form>
 }
@@ -67,7 +71,14 @@
                     <dt class="col-5 text-body-secondary">Forwarded Headers</dt>
                     <dd class="col-7"><span class="badge text-bg-success">Enabled (X-Forwarded-For/Proto)</span></dd>
                     <dt class="col-5 text-body-secondary">Health Probe</dt>
-                    <dd class="col-7"><a href="/health" target="_blank" rel="noopener"><code>/health</code></a></dd>
+                    <dd class="col-7"><a href="/health" target="_blank" rel="noopener"><code>/health</code></a> (includes SQL check)</dd>
+                    <dt class="col-5 text-body-secondary">SignalR Hubs</dt>
+                    <dd class="col-7"><code>/hubs/admin-activity</code> (Admin policy) &middot; <code>/hubs/catalog-updates</code></dd>
+                    @if (Model.CacheDiagnostics is not null)
+                    {
+                        <dt class="col-5 text-body-secondary">Catalog IMemoryCache</dt>
+                        <dd class="col-7">@Model.CacheDiagnostics.Hits hits / @Model.CacheDiagnostics.Misses misses (@Model.CacheDiagnostics.InvalidationCount invalidations)</dd>
+                    }
                     <dt class="col-5 text-body-secondary">Database Counts</dt>
                     <dd class="col-7 mb-0">@Model.WeaponCount weapons &middot; @Model.EnquiryCount enquiries &middot; @Model.UserCount users</dd>
                 </dl>

@@ -16,8 +16,10 @@ ArmsGuard has been reviewed and prepared in `Program.cs` and `appsettings.Produc
 | Reverse Proxy / HTTPS | `UseForwardedHeaders()` (`X-Forwarded-For`, `X-Forwarded-Proto`) | Azure App Service terminates TLS at its front-end load balancer |
 | Secure Cookies | `CookieSecurePolicy.Always` in `Production` for `ArmsGuard.Identity` & `ArmsGuard.Session` | Prevents cookie downgrade over HTTPS on `*.azurewebsites.net` |
 | SQL Transient Resilience | EF Core `EnableRetryOnFailure(maxRetryCount: 5, maxRetryDelay: 10s)` | Recovers automatically from Azure SQL transient errors and serverless auto-pause wakeups |
-| Health Probe | `MapHealthChecks("/health")` | Integrates with Azure App Service Health Check monitoring |
-| Static Assets | `MapStaticAssets()` + local `wwwroot/lib/adminlte` & `wwwroot/lib/bootstrap-icons` | Zero external CDN dependencies required for AdminLTE 4 or Bootstrap 5 |
+| Health Probe | `MapHealthChecks("/health")` with `DatabaseHealthCheck` (`SELECT 1`) | Verifies both app liveness and live Azure SQL connectivity |
+| SignalR Real-Time Hubs | `/hubs/admin-activity` (Administrator policy) & `/hubs/catalog-updates` (`KeepAlive: 15s`, `ClientTimeout: 30s`) | Compatible with Azure App Service WebSockets + ARR Affinity (single instance) or Azure SignalR Service (multi-instance scale-out) |
+| Catalog Caching | `IMemoryCache` via `CatalogCacheService` (5m sliding / 15m absolute, auto-invalidated on CRUD) | Reduces Azure SQL read load for frequently accessed weapon catalog data |
+| Static Assets | `MapStaticAssets()` + local `wwwroot/lib/adminlte`, `bootstrap-icons`, & `microsoft-signalr` | Zero external CDN dependencies required for AdminLTE 4, Bootstrap 5, or SignalR client |
 | ASP.NET Core Sessions | `AddDistributedMemoryCache()` + `AddSession(...)` (30-min timeout) | Works immediately on single-instance Free F1 / Basic B1 plans; enable **ARR Affinity** (or switch to Redis/SQL distributed cache) if scaling out to multiple instances |
 | Schema Initialization | `DbInitializer.InitializeAsync()` runs EF `EnsureCreatedAsync` then creates `dbo.Weapons` & `dbo.MarketplaceEnquiries` if absent | Automatically bootstraps a fresh empty Azure SQL database on first start |
 
@@ -96,7 +98,12 @@ Never put production connection strings or passwords in `appsettings.json` or `a
    - `BootstrapAdmin__Password` = `<StrongPassword!123>` *(min 8 chars, upper, lower, digit, symbol)*
    > Double underscores (`__`) work identically on both Linux and Windows App Service plans.
 4. Click **Apply** → **Confirm** to restart the Web App.
-5. *(Optional)* Under **Monitoring** → **Health check**, enable Health check with Path `/health`.
+5. **Enable WebSockets & ARR Affinity for SignalR** *(important for Deliverable 5)*:
+   - Go to **Settings** → **Configuration** → **General settings**.
+   - Set **Web sockets** = **On** (required so SignalR uses WebSockets instead of falling back to Long Polling).
+   - Keep **ARR affinity** = **On** (ensures sticky sessions for both `IMemoryCache`/Session and single-instance SignalR connections).
+   - *(Note: Reuse your existing App Service and Azure SQL Database rather than creating duplicate resources.)*
+6. *(Optional)* Under **Monitoring** → **Health check**, enable Health check with Path `/health`.
 
 ---
 

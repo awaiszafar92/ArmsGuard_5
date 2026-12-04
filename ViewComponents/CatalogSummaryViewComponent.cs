@@ -1,13 +1,13 @@
-using ARMSGUARD.Repositories.Interfaces;
+using ARMSGUARD.Services;
 using Microsoft.AspNetCore.Mvc;
 
 namespace ARMSGUARD.ViewComponents;
 
-public sealed class CatalogSummaryViewComponent(IWeaponRepository weaponRepository) : ViewComponent
+public sealed class CatalogSummaryViewComponent(ICatalogCacheService catalogCacheService) : ViewComponent
 {
     public async Task<IViewComponentResult> InvokeAsync()
     {
-        var categoryCounts = await weaponRepository.GetCategoryCountsAsync(HttpContext.RequestAborted);
+        var categoryCounts = await catalogCacheService.GetCategoryCountsAsync(HttpContext.RequestAborted);
         var totalCount = categoryCounts.Values.Sum();
 
         var model = new CatalogSummaryViewModel(

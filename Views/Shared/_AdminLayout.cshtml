@@ -51,6 +51,15 @@
                     </li>
 
                     <li class="nav-item d-none d-sm-block">
+                        <a class="nav-link" asp-controller="Admin" asp-action="Settings" title="Live SignalR connection status">
+                            <span id="signalrStatusBadge" class="badge text-bg-secondary">
+                                <i class="bi bi-broadcast me-1"></i><span id="signalrStatusText">Connecting...</span>
+                                (<span id="signalrAdminCount">1</span>)
+                            </span>
+                        </a>
+                    </li>
+
+                    <li class="nav-item d-none d-md-block">
                         <a class="nav-link" asp-controller="Admin" asp-action="Settings" title="Active ASP.NET Core Session">
                             <span class="badge text-bg-light border text-dark">
                                 <i class="bi bi-activity text-success me-1"></i>
@@ -233,9 +242,13 @@
         </footer>
     </div>
 
+    <div class="toast-container position-fixed bottom-0 end-0 p-3" id="adminToastContainer" style="z-index: 1090;"></div>
+
     <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="~/lib/adminlte/dist/js/adminlte.min.js" asp-append-version="true"></script>
+    <script src="~/lib/microsoft-signalr/dist/browser/signalr.min.js" asp-append-version="true"></script>
     <script src="~/js/dashboard.js" asp-append-version="true"></script>
+    <script src="~/js/admin-signalr.js" asp-append-version="true"></script>
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

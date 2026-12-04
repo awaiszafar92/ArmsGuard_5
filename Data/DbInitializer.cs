@@ -1,13 +1,13 @@
 using ARMSGUARD.Models;
+using ARMSGUARD.Repositories.Interfaces;
 using Dapper;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Data.SqlClient;
 
 namespace ARMSGUARD.Data;
 
 public sealed class DbInitializer(
     ApplicationDbContext dbContext,
+    IDbConnectionFactory connectionFactory,
     RoleManager<IdentityRole> roleManager,
     UserManager<ApplicationUser> userManager,
     IConfiguration configuration,
@@ -68,12 +68,6 @@ public sealed class DbInitializer(
 
     private async Task InitializeWeaponsAsync(CancellationToken cancellationToken)
     {
-        var connectionString = configuration.GetConnectionString("DefaultConnection");
-        if (string.IsNullOrWhiteSpace(connectionString))
-        {
-            throw new InvalidOperationException("Configure the DefaultConnection connection string before initializing the weapon catalog.");
-        }
-
         const string createTableSql = """
             IF OBJECT_ID(N'dbo.Weapons', N'U') IS NULL
             BEGIN
@@ -90,7 +84,7 @@ public sealed class DbInitializer(
             END;
             """;
 
-        await using var connection = new SqlConnection(connectionString);
+        await using var connection = connectionFactory.CreateConnection();
         await connection.OpenAsync(cancellationToken);
         await connection.ExecuteAsync(new CommandDefinition(createTableSql, cancellationToken: cancellationToken));
 
@@ -123,12 +117,6 @@ public sealed class DbInitializer(
 
     private async Task InitializeMarketplaceEnquiriesAsync(CancellationToken cancellationToken)
     {
-        var connectionString = configuration.GetConnectionString("DefaultConnection");
-        if (string.IsNullOrWhiteSpace(connectionString))
-        {
-            throw new InvalidOperationException("Configure the DefaultConnection connection string before initializing marketplace enquiries.");
-        }
-
         const string createTableSql = """
             IF OBJECT_ID(N'dbo.MarketplaceEnquiries', N'U') IS NULL
             BEGIN
@@ -143,7 +131,7 @@ public sealed class DbInitializer(
             END;
             """;
 
-        await using var connection = new SqlConnection(connectionString);
+        await using var connection = connectionFactory.CreateConnection();
         await connection.OpenAsync(cancellationToken);
         await connection.ExecuteAsync(new CommandDefinition(createTableSql, cancellationToken: cancellationToken));
     }

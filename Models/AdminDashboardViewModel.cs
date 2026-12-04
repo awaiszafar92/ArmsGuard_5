@@ -1,3 +1,5 @@
+using ARMSGUARD.Services;
+
 namespace ARMSGUARD.Models;
 
 public sealed class AdminDashboardViewModel
@@ -7,6 +9,8 @@ public sealed class AdminDashboardViewModel
     public IReadOnlyDictionary<string, int> CategoryCounts { get; set; } = new Dictionary<string, int>();
     public IReadOnlyDictionary<string, int> EnquiryStatusCounts { get; set; } = new Dictionary<string, int>();
     public AdminSessionSnapshot? SessionSnapshot { get; set; }
+    public CatalogCacheDiagnostics? CacheDiagnostics { get; set; }
+    public int ConnectedAdmins { get; set; }
     public Weapon NewWeapon { get; set; } = new() { ImagePath = "/images/catalog-historical.svg" };
 }
 
@@ -33,6 +37,7 @@ public sealed class AdminCatalogViewModel
     public IReadOnlyList<CatalogManufacturerSummary> Manufacturers { get; init; } = [];
     public IReadOnlyList<CatalogMediaAssetSummary> MediaAssets { get; init; } = [];
     public IReadOnlyList<Weapon> Weapons { get; init; } = [];
+    public CatalogCacheDiagnostics? CacheDiagnostics { get; init; }
 }
 
 public sealed record CatalogManufacturerSummary(string Manufacturer, int WeaponCount, IReadOnlyList<string> Categories);
@@ -69,6 +74,8 @@ public sealed record AdminUserRowViewModel(
 public sealed class AdminSettingsViewModel
 {
     public AdminSessionSnapshot SessionSnapshot { get; init; } = new(null, null, null, null, null, 0, 0, 0, "New");
+    public CatalogCacheDiagnostics? CacheDiagnostics { get; init; }
+    public int ConnectedAdmins { get; init; }
     public string EnvironmentName { get; init; } = string.Empty;
     public string DotNetVersion { get; init; } = string.Empty;
     public int WeaponCount { get; init; }

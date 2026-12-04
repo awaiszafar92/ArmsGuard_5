@@ -5,9 +5,9 @@ using Dapper;
 namespace ARMSGUARD.Repositories.Implementations;
 
 public sealed class MarketplaceEnquiryRepository(
-    IConfiguration configuration,
+    IDbConnectionFactory connectionFactory,
     IDapperEntityMap<MarketplaceEnquiry> entityMap)
-    : DapperRepository<MarketplaceEnquiry>(configuration, entityMap), IMarketplaceEnquiryRepository
+    : DapperRepository<MarketplaceEnquiry>(connectionFactory, entityMap), IMarketplaceEnquiryRepository
 {
     public async Task<IReadOnlyList<MarketplaceEnquiry>> GetByRequesterEmailAsync(string email, CancellationToken cancellationToken = default)
     {

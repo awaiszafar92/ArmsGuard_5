@@ -66,6 +66,7 @@
 			</div>
 		}
 
+		<div id="catalogLiveNotice" class="alert alert-info d-none mb-3" role="status" aria-live="polite"></div>
 		<p class="results-count" id="catalogCount" aria-live="polite">@Model.Weapons.Count catalog @(Model.Weapons.Count == 1 ? "record" : "records") shown</p>
 		<div class="row g-4" id="catalogGrid" data-search-url="@Url.Action("Search", "Weapon")">
 			@if (Model.Weapons.Count == 0)
@@ -117,4 +118,7 @@
 		<p class="notice-bar mt-4">Catalog entries are informational reference records. They are not offers, advice, or confirmation of lawful availability.</p>
 	</div>
 </section>
-@section Scripts { <script src="~/js/catalog.js" asp-append-version="true"></script> }
+@section Scripts {
+	<script src="~/lib/microsoft-signalr/dist/browser/signalr.min.js" asp-append-version="true"></script>
+	<script src="~/js/catalog.js" asp-append-version="true"></script>
+}

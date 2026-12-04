@@ -5,9 +5,9 @@ using Dapper;
 namespace ARMSGUARD.Repositories.Implementations;
 
 public sealed class WeaponRepository(
-    IConfiguration configuration,
+    IDbConnectionFactory connectionFactory,
     IDapperEntityMap<Weapon> entityMap)
-    : DapperRepository<Weapon>(configuration, entityMap), IWeaponRepository
+    : DapperRepository<Weapon>(connectionFactory, entityMap), IWeaponRepository
 {
     public async Task<IReadOnlyList<Weapon>> SearchAsync(
         string? term,

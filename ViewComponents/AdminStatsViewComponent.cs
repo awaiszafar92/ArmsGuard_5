@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace ARMSGUARD.ViewComponents;
 
 public sealed class AdminStatsViewComponent(
-    IWeaponRepository weaponRepository,
+    ICatalogCacheService catalogCacheService,
     IMarketplaceEnquiryRepository enquiryRepository,
     UserManager<ApplicationUser> userManager,
     IUserSessionService sessionService) : ViewComponent
@@ -16,8 +16,8 @@ public sealed class AdminStatsViewComponent(
     public async Task<IViewComponentResult> InvokeAsync()
     {
         var cancellationToken = HttpContext.RequestAborted;
-        var totalWeapons = await weaponRepository.GetCountAsync(cancellationToken);
-        var distinctCategories = (await weaponRepository.GetDistinctCategoriesAsync(cancellationToken)).Count;
+        var totalWeapons = await catalogCacheService.GetWeaponCountAsync(cancellationToken);
+        var distinctCategories = (await catalogCacheService.GetDistinctCategoriesAsync(cancellationToken)).Count;
         var totalEnquiries = await enquiryRepository.GetCountAsync(cancellationToken);
         var pendingEnquiries = await enquiryRepository.GetPendingCountAsync(cancellationToken);
         var totalUsers = await userManager.Users.CountAsync(cancellationToken);

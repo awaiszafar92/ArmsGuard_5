@@ -87,6 +87,28 @@
         });
         catalogCategory.addEventListener('change', () => search());
         manufacturer.addEventListener('change', () => search());
+
+        // Real-time catalog refresh via ASP.NET Core SignalR (non-sensitive updates only)
+        if (typeof signalR !== 'undefined') {
+            const liveNotice = document.getElementById('catalogLiveNotice');
+            const catalogConnection = new signalR.HubConnectionBuilder()
+                .withUrl('/hubs/catalog-updates')
+                .withAutomaticReconnect([0, 3000, 10000])
+                .configureLogging(signalR.LogLevel.Warning)
+                .build();
+
+            catalogConnection.on('CatalogChanged', payload => {
+                if (liveNotice && payload?.weaponName) {
+                    liveNotice.textContent = `Catalog updated live: "${payload.weaponName}" (${payload.category || 'Catalog'}) was ${(payload.action || 'updated').toLowerCase()}.`;
+                    liveNotice.classList.remove('d-none');
+                }
+                search();
+            });
+
+            catalogConnection.start().catch(() => {
+                // Silent fallback: manual search remains functional if real-time transport is unavailable
+            });
+        }
     }
 
     const filter = (items, search, category, empty) => {
